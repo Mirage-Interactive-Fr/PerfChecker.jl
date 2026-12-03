@@ -98,10 +98,12 @@ function investigate(catalog::ScenarioCatalog; project = catalog.root, samples =
         directory = reports === nothing ? nothing : joinpath(reports, experiment["id"])
         began = time()
         if experiment["action"] == "run"
+            collector = Symbol(experiment["collector"])
             chosen = ScenarioSpec(spec.id; source = spec.source, factory = spec.factory,
                 implementation = spec.implementation, parameters = spec.parameters, fixtures = spec.fixtures,
                 repeatable = spec.repeatable, requirements = spec.requirements,
-                collectors = [Symbol(experiment["collector"])])
+                collectors = [collector],
+                allocation_sample_rate = collector === :profile_alloc ? spec.allocation_sample_rate : 1.0)
             result = run_scenarios(
                 ScenarioCatalog(catalog.root, [chosen]); project, samples, threads,
                 timeout = min(timeout, remaining), cancellation, reports = directory)

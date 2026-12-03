@@ -80,7 +80,7 @@ function _scenario_cli(command, positional, options, stdout)
         candidate = _cli_value(options, "candidate")
         baseline !== nothing && candidate !== nothing ||
             throw(ArgumentError("scenario comparison requires --baseline and --candidate directories"))
-        compare_scenarios(read_scenario_runs(baseline), read_scenario_runs(candidate);
+        compare_scenario_directories(baseline, candidate;
             min_samples = Base.parse(Int, _cli_value(options, "min-samples", "10")))
     else
         source = _cli_value(options, "source", _cli_value(options, "bundle"))
