@@ -314,8 +314,10 @@ Common optional options include `:tags`, `:threads`, `:interactive_threads`,
 `:track`, `:pkgs`, `:devops`, `:extra_pkgs`, `:targets`, and `:repeat`.
 `:threads` controls the default worker pool. When omitted, `:interactive_threads`
 leaves the size of the interactive worker pool to Julia. Explicit zero disables it.
-Set `:worker_compiled_modules => :existing` to reuse available package caches
-without generating new caches in a worker. Omit it for Julia's default policy.
+Set `:worker_compiled_modules` to `:yes` or `:no` on Julia 1.10 and later.
+Julia 1.11 and later also accept `:existing` to reuse caches without creating
+new ones and `:strict` to require existing caches. Omit this option for the
+worker's default policy.
 """
 function normalize_config(backend::Symbol, config::Dict;
         preferences = check_preferences(), defaults = Dict{Symbol, Any}())
@@ -393,9 +395,15 @@ function _worker_thread_flag(config::CheckConfig)
 end
 
 """Return explicit Julia flags shared by preparation and measurement workers."""
-function _worker_runtime_flags(config::CheckConfig)
+function _worker_runtime_flags(config::CheckConfig, worker_version::VersionNumber = VERSION)
     flags = [_worker_thread_flag(config)]
     mode = get(config.options, :worker_compiled_modules, nothing)
+    # Malt defaults to Base.julia_cmd()[1]. Check the worker runtime at launch
+    # so configurations can still be prepared for another Julia version.
+    if mode in (:existing, :strict) && worker_version < v"1.11"
+        throw(ArgumentError(
+            "--compiled-modules=$mode requires Julia 1.11 or later (worker: $worker_version)"))
+    end
     mode === nothing || push!(flags, "--compiled-modules=$mode")
     return flags
 end
@@ -462,8 +470,14 @@ end
         configured = PerfChecker.normalize_config(:benchmark,
             Dict(:path => @__DIR__, :tags => [:unit], :threads => 1,
                 :worker_compiled_modules => mode))
-        @test PerfChecker._worker_runtime_flags(configured) ==
-              ["-t 1", "--compiled-modules=$mode"]
+        expected = ["-t 1", "--compiled-modules=$mode"]
+        @test PerfChecker._worker_runtime_flags(configured, v"1.11") == expected
+        if mode in (:existing, :strict)
+            @test_throws ArgumentError PerfChecker._worker_runtime_flags(
+                configured, v"1.10")
+        else
+            @test PerfChecker._worker_runtime_flags(configured, v"1.10") == expected
+        end
         @test configured.config_hash != cfg.config_hash
     end
     @test_throws ArgumentError PerfChecker.normalize_config(:benchmark,

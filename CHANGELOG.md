@@ -14,7 +14,8 @@
 - Request `:invalidations` in `diagnose` to capture SnoopCompile invalidation
   trees during scenario loading and first execution. Support JET 0.13.
 - Configure Julia's compiled module policy for preparation and measurement
-  workers with `:worker_compiled_modules`.
+  workers with `:worker_compiled_modules`. Julia 1.10 workers support `:yes`
+  and `:no`. Julia 1.11 and later also support `:existing` and `:strict`.
 
 ## 1.1.2
 
