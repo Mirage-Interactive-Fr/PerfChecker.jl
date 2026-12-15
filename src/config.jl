@@ -314,6 +314,10 @@ Common optional options include `:tags`, `:threads`, `:interactive_threads`,
 `:track`, `:pkgs`, `:devops`, `:extra_pkgs`, `:targets`, and `:repeat`.
 `:threads` controls the default worker pool. When omitted, `:interactive_threads`
 leaves the size of the interactive worker pool to Julia. Explicit zero disables it.
+Set `:worker_compiled_modules` to `:yes` or `:no` on Julia 1.10 and later.
+Julia 1.11 and later also accept `:existing` to reuse caches without creating
+new ones and `:strict` to require existing caches. Omit this option for the
+worker's default policy.
 """
 function normalize_config(backend::Symbol, config::Dict;
         preferences = check_preferences(), defaults = Dict{Symbol, Any}())
@@ -321,6 +325,10 @@ function normalize_config(backend::Symbol, config::Dict;
     options = merge(Dict{Symbol, Any}(:threads => 1, :repeat => true, :quiet => false),
         default_options(Val(backend)), defaults, preferences, config)
     _validate_check_settings(options)
+    if haskey(options, :worker_compiled_modules)
+        options[:worker_compiled_modules] in (:yes, :no, :existing, :strict) ||
+            throw(ArgumentError("invalid :worker_compiled_modules value"))
+    end
     options[:threads] = Int(options[:threads])
     check_configuration = Dict{String, Any}(
         "values" => Dict(String(key) => options[key] for key in CHECK_PREFERENCE_KEYS),
@@ -386,6 +394,20 @@ function _worker_thread_flag(config::CheckConfig)
            "-t $(config.threads),$interactive"
 end
 
+"""Return explicit Julia flags shared by preparation and measurement workers."""
+function _worker_runtime_flags(config::CheckConfig, worker_version::VersionNumber = VERSION)
+    flags = [_worker_thread_flag(config)]
+    mode = get(config.options, :worker_compiled_modules, nothing)
+    # Malt defaults to Base.julia_cmd()[1]. Check the worker runtime at launch
+    # so configurations can still be prepared for another Julia version.
+    if mode in (:existing, :strict) && worker_version < v"1.11"
+        throw(ArgumentError(
+            "--compiled-modules=$mode requires Julia 1.11 or later (worker: $worker_version)"))
+    end
+    mode === nothing || push!(flags, "--compiled-modules=$mode")
+    return flags
+end
+
 function normalize_config(backend::Symbol, config::CheckConfig)
     backend == config.backend || throw(ArgumentError(
         "backend mismatch: requested $backend but CheckConfig uses $(config.backend)"))
@@ -443,6 +465,23 @@ end
             :prepared_environment => "internal-cache-path"))
     @test prepared_cfg.config_hash == cfg.config_hash
     @test PerfChecker._worker_thread_flag(cfg) == "-t 1"
+    @test PerfChecker._worker_runtime_flags(cfg) == ["-t 1"]
+    for mode in (:yes, :no, :existing, :strict)
+        configured = PerfChecker.normalize_config(:benchmark,
+            Dict(:path => @__DIR__, :tags => [:unit], :threads => 1,
+                :worker_compiled_modules => mode))
+        expected = ["-t 1", "--compiled-modules=$mode"]
+        @test PerfChecker._worker_runtime_flags(configured, v"1.11") == expected
+        if mode in (:existing, :strict)
+            @test_throws ArgumentError PerfChecker._worker_runtime_flags(
+                configured, v"1.10")
+        else
+            @test PerfChecker._worker_runtime_flags(configured, v"1.10") == expected
+        end
+        @test configured.config_hash != cfg.config_hash
+    end
+    @test_throws ArgumentError PerfChecker.normalize_config(:benchmark,
+        Dict(:path => @__DIR__, :worker_compiled_modules => :unknown))
     for count in (0, 2)
         explicit = PerfChecker.normalize_config(:benchmark,
             Dict(:path => @__DIR__, :tags => [:unit],

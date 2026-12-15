@@ -221,8 +221,8 @@ end
 
 Return `perfchecker-advice/1` with evidence-linked recommendations,
 `authority="advisory_only"` and rules version. The bundle form first checks
-execution/correctness evidence, then considers sample sufficiency, empty CPU or
-allocation profiles and dominant allocation sites. Positive `min_samples`
+execution/correctness evidence, then considers sample sufficiency, empty CPU,
+wall-time or allocation profiles and dominant allocation sites. Positive `min_samples`
 controls a sample-count recommendation; it is not a guarantee of tail accuracy.
 
 `measurement_summaries` contains canonical measured quantities from only the
@@ -295,12 +295,17 @@ function advise(bundle::RunBundle; min_samples::Integer = 10)
                     "Inspect the distribution and compare it with an explicit baseline.",
                     limitations = ["Reaching this sample count does not guarantee an accurate p99 estimate."]))
         end
-        if get(raw, "collector", "") == "profile" && get(raw, "profile_samples", 0) == 0
+        collector = get(raw, "collector", "")
+        if collector in ("profile", "wall_profile") &&
+           get(raw, "profile_samples", nothing) == 0
+            profile_kind = collector == "wall_profile" ? "wall-time" : "CPU"
+            action = collector == "wall_profile" ?
+                     "Profile a longer representative operation with fresh state. For short operations, use a timing collector or qualify a shorter profiling interval separately." :
+                     "Increase the profiling duration or operation count, using fresh state."
             push!(recommendations,
                 _recommendation("evidence.profile", scenario, implementation,
-                    reference, "The CPU profile contains no usable samples.",
-                    "Increase the profiling duration or operation count, using fresh state.",
-                    "Check that stacks were collected before attributing a cost to a function."))
+                    reference, "The $profile_kind profile contains no usable samples.",
+                    action, "Check that stacks were collected before attributing a cost to a function."))
         end
         allocation_profiles = haskey(raw, "allocation_profile") ?
                               [raw["allocation_profile"]] :

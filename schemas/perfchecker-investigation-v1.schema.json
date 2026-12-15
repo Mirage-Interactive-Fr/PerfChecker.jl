@@ -126,6 +126,11 @@
             "type": "string"
           }
         },
+        "allocation_sample_rate": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1
+        },
         "repeatable": {
           "type": "boolean"
         },
@@ -137,6 +142,7 @@
               "benchmark",
               "chairmark",
               "profile",
+              "wall_profile",
               "profile_alloc"
             ]
           }

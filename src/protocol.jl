@@ -803,6 +803,10 @@ function read_run_bundle(directory::AbstractString; verify_integrity::Bool = tru
     isdir(root) || throw(ArgumentError("bundle directory does not exist: $root"))
     verify_integrity && verify_run_bundle(root; require_integrity)
     manifest = _json_parsefile(joinpath(root, "manifest.json"))
+    return _read_run_bundle_records(root, manifest)
+end
+
+function _read_run_bundle_records(root, manifest)
     get(manifest, "schema_version", nothing) == RUN_BUNDLE_SCHEMA ||
         throw(ArgumentError("unsupported run bundle schema"))
     definitions = _json_parsefile(joinpath(root, "measurement-definitions.json"))

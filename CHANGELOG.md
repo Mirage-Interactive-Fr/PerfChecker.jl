@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.2.0
+
+- Stream scenario bundles with `foreach_scenario_run` and compare saved runs
+  with `compare_scenario_directories` without loading all observations at once.
+- Collect task wall-time stacks with `:wall_profile` on Julia 1.12 and later.
+  Export these stacks using the `julia.wall.samples` metric.
+- Set `allocation_sample_rate` for scenario allocation profiles while keeping
+  independently measured totals. Use `run_scenario_allocations` for allocated
+  bytes per source line across the full scenario lifecycle.
+- Request `:invalidations` in `diagnose` to capture SnoopCompile invalidation
+  trees during scenario loading and first execution. Support JET 0.13.
+- Configure Julia's compiled module policy for preparation and measurement
+  workers with `:worker_compiled_modules`. Julia 1.10 workers support `:yes`
+  and `:no`. Julia 1.11 and later also support `:existing` and `:strict`.
+
 ## 1.1.2
 
 - Support Julia 1.14 when loading suites and resolving defaults for automatically

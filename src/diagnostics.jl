@@ -1,6 +1,7 @@
 const DIAGNOSIS_SCHEMA = "perfchecker-diagnosis/1"
 const _SCENARIO_ANALYZERS = Dict(:jet => "JET", :aqua => "Aqua",
-    :alloccheck => "AllocCheck", :snoopcompile => "SnoopCompile", :latency => "builtin",
+    :alloccheck => "AllocCheck", :snoopcompile => "SnoopCompile",
+    :invalidations => "SnoopCompile", :latency => "builtin",
     :gc => "builtin", :memory => "builtin", :heap => "builtin", :locks => "builtin")
 
 """
@@ -20,6 +21,7 @@ function diagnostic_capabilities()
     catalog = TOML.parsefile(joinpath(@__DIR__, "..", "providers", "catalog.toml"))
     scopes = Dict(:jet => "operation inference", :aqua => "package quality",
         :alloccheck => "operation static allocations", :snoopcompile => "first lifecycle inference",
+        :invalidations => "source loading and first lifecycle invalidation trees",
         :latency => "source load and first lifecycle latency",
         :gc => "operation GC time, allocation pressure and collection counts",
         :memory => "reachable state/result size and process memory observations",
@@ -50,6 +52,10 @@ non-Aqua analyzer operates on each declared scenario; Aqua runs once for the
 package identified by the catalog root's `Project.toml`. Reject unknown tool
 names. Required packages must already exist in `project`; a missing dependency
 produces unavailable evidence rather than installing it or passing the check.
+
+Select `:invalidations` to trace method invalidations with SnoopCompile during
+source loading and the first complete scenario lifecycle. The record includes
+the number of invalidation trees and findings for up to 64 root causes.
 
 `timeout` bounds each worker including startup and `threads` sets its Julia thread
 count. `options` supplies analyzer-specific data; `reports` supplies artifact

@@ -20,6 +20,8 @@ function _profile_stack_records(bundle::RunBundle; metric::AbstractString,
         raw = bundle.manifest["scenario_evidence"]
         if metric == "julia.cpu.samples"
             append!(records, get(raw, "cpu_stacks", []))
+        elseif metric == "julia.wall.samples"
+            append!(records, get(raw, "wall_stacks", []))
         elseif metric == "julia.alloc.bytes"
             for site in get(raw, "allocation_sites", [])
                 stack = ["$(f["function"]) ($(f["file"]):$(f["line"]))"

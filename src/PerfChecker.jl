@@ -16,6 +16,7 @@ import Hwloc
 import JSON
 import Libdl
 import Malt: remote_eval_wait, Worker, remote_eval_fetch, stop, fetch
+import Mmap
 import Pkg
 import Pkg.Types: PackageSpec, Context
 import Profile
@@ -294,10 +295,12 @@ export select_scenarios, read_scenario_runs
 export InvestigationView, investigation_view, InvestigationJob, launch_investigation
 export investigation_status, wait_investigation
 export write_investigation_notebook
-export discover, run_scenarios, diagnose, advise, write_investigation_report
+export discover, run_scenarios, foreach_scenario_run, diagnose, advise,
+       write_investigation_report
+export run_scenario_allocations
 export run_scenario
 export diagnostic_capabilities
-export CancellationToken, cancel!, compare_scenarios
+export CancellationToken, cancel!, compare_scenarios, compare_scenario_directories
 export tool_catalog, AdvisorConfig, load_advisor_config, read_advice, narrate_advice,
        chat_advice, implement_advice,
        investigate, evaluate_advisors

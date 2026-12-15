@@ -4,7 +4,7 @@ using TOML, Profile, Libdl, SHA
 using UUIDs: uuid4
 const _SCENARIO_ANALYZERS = Dict(
     :jet => "JET", :alloccheck => "AllocCheck", :aqua => "Aqua",
-    :snoopcompile => "SnoopCompile", :latency => "builtin", :gc => "builtin",
+    :snoopcompile => "SnoopCompile", :invalidations => "SnoopCompile", :latency => "builtin", :gc => "builtin",
     :memory => "builtin", :heap => "builtin", :locks => "builtin")
 include("scenario_runtime.jl")
 include("process_resources.jl")
