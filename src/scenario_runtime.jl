@@ -343,7 +343,16 @@ function validate_allocation_sample_rate(value)
     return rate
 end
 
-function profile_case(case, count, allocations; allocation_sample_rate = 1.0)
+@static if isdefined(Profile, Symbol("@profile_walltime"))
+    profile_wall_operation!(evaluation) = Profile.@profile_walltime operation!(evaluation)
+end
+
+function profile_case(case, count, collector; allocation_sample_rate = 1.0)
+    allocations = collector == "profile_alloc"
+    wall_time = collector == "wall_profile"
+    wall_time && !isdefined(Profile, Symbol("@profile_walltime")) &&
+        throw(ScenarioUnavailable(
+            "the wall-time task profiler requires Julia 1.12 or newer"))
     once(case)
     total_bytes = 0
     total_allocations = 0
@@ -370,6 +379,8 @@ function profile_case(case, count, allocations; allocation_sample_rate = 1.0)
         try
             if allocations
                 Profile.Allocs.@profile sample_rate=allocation_sample_rate operation!(evaluation)
+            elseif wall_time
+                profile_wall_operation!(evaluation)
             else
                 Profile.@profile operation!(evaluation)
             end
@@ -419,9 +430,10 @@ function profile_case(case, count, allocations; allocation_sample_rate = 1.0)
             end
         end
         record!()
+        stack_key = wall_time ? "wall_stacks" : "cpu_stacks"
         return Dict{String, Any}("profile_text" => String(take!(io)),
-            "cpu_stacks" => [Dict("stack" => collect(stack), "value" => count)
-                             for (stack, count) in grouped],
+            stack_key => [Dict("stack" => collect(stack), "value" => count)
+                          for (stack, count) in grouped],
             "profile_samples" => sum(values(grouped); init = 0))
     end
     summary = PerfCheckerProfileRuntime.allocation_summary(
@@ -440,7 +452,8 @@ function execute(spec, collector, count)
     case = load_case(spec)
     rate = collector == "profile_alloc" ?
            validate_allocation_sample_rate(get(spec, "allocation_sample_rate", 1.0)) : 1.0
-    return Base.invokelatest(execute_loaded, case, collector, count; allocation_sample_rate = rate)
+    return Base.invokelatest(
+        execute_loaded, case, collector, count; allocation_sample_rate = rate)
 end
 
 function execute_loaded(case, collector, count; allocation_sample_rate = 1.0)
@@ -453,8 +466,17 @@ function execute_loaded(case, collector, count; allocation_sample_rate = 1.0)
     elseif collector == "chairmark"
         result["samples"] = measure_chairmark(case, count)
         result["collector_version"] = Base.invokelatest(() -> string(Base.pkgversion(Chairmarks)))
+    elseif collector in ("profile", "wall_profile", "profile_alloc")
+        merge!(result, profile_case(case, count, collector; allocation_sample_rate))
+    elseif collector == "alloc" && Base.JLOptions().malloc_log == 3
+        once(case)
+        Profile.clear_malloc_data()
+        for _ in 1:count
+            once(case)
+        end
+        result["allocation_evaluations"] = count
     else
-        merge!(result, profile_case(case, count, collector == "profile_alloc"; allocation_sample_rate))
+        throw(ArgumentError("unsupported scenario collector: $collector"))
     end
     return result
 end

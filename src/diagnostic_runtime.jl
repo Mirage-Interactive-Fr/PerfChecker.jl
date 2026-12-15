@@ -40,7 +40,8 @@ function _diagnostic_inprocess(request)
         end
     end
     options = get(request, "options", Dict{String, Any}())
-    if tool == :aqua
+    if tool in (:aqua, :invalidations)
+        tool == :invalidations && (options["scenario"] = request["scenario"])
         merge!(result, Base.invokelatest(_analyze_scenario, Val(tool), nothing, options))
         return result
     end

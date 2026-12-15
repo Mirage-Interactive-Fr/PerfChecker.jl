@@ -142,6 +142,7 @@
               "benchmark",
               "chairmark",
               "profile",
+              "wall_profile",
               "profile_alloc"
             ]
           }

@@ -227,7 +227,15 @@ try
         execute("qualification/shared/legacy_runner.jl")
     elseif suite == "analyzers"
         prepare("test/environments/analyzers")
-        execute("test/latest_analyzers.jl")
+        # SnoopCompile 3.2.10 limits its optional JET dependency to 0.12.
+        mktempdir() do snoop
+            cp(joinpath(root, "providers/SnoopCompile/Project.toml"),
+                joinpath(snoop, "Project.toml"))
+            Pkg.activate(snoop)
+            Pkg.instantiate()
+            capture_environment(snoop, "snoopcompile")
+            execute("test/latest_analyzers.jl"; extra = [snoop])
+        end
     elseif suite == "docs"
         cd(joinpath(root, "website")) do
             Pkg.activate(".")

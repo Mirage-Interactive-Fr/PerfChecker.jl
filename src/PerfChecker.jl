@@ -295,7 +295,9 @@ export select_scenarios, read_scenario_runs
 export InvestigationView, investigation_view, InvestigationJob, launch_investigation
 export investigation_status, wait_investigation
 export write_investigation_notebook
-export discover, run_scenarios, foreach_scenario_run, diagnose, advise, write_investigation_report
+export discover, run_scenarios, foreach_scenario_run, diagnose, advise,
+       write_investigation_report
+export run_scenario_allocations
 export run_scenario
 export diagnostic_capabilities
 export CancellationToken, cancel!, compare_scenarios, compare_scenario_directories

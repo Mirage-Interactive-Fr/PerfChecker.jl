@@ -97,8 +97,9 @@ user cleanup callback, so externally owned files must remain recoverable. An
 optional `availability()` callback returns `(available=Bool, reason=String)` and
 can mark the workload unavailable before measurement.
 
-`collectors` is a nonempty selection of `:benchmark`, `:chairmark`, `:profile`
-and `:profile_alloc`. Each run prepares a fresh worker and preserves its collector
+`collectors` is a nonempty selection of `:benchmark`, `:chairmark`, `:profile`,
+`:wall_profile` and `:profile_alloc`. The wall-time task profiler requires Julia
+1.12 or newer. Each run prepares a fresh worker and preserves its collector
 identity. `repeatable` records the workload's declared repeatability; it does not
 prove it or bypass the correctness oracle. Empty or unsupported collector
 selections are rejected; repeated collector values are normalized to one entry.
@@ -160,7 +161,8 @@ function ScenarioSpec(id::AbstractString; source::AbstractString,
     isfile(source) || throw(ArgumentError("scenario source does not exist: $source"))
     selected = Symbol.(collect(collectors))
     !isempty(selected) &&
-        all(c -> c in (:benchmark, :chairmark, :profile, :profile_alloc), selected) ||
+        all(c -> c in (:benchmark, :chairmark, :profile, :wall_profile, :profile_alloc),
+            selected) ||
         throw(ArgumentError("unsupported or empty scenario collectors"))
     all(isfile, fixtures) || throw(ArgumentError("scenario fixture does not exist"))
     params = Dict{String, Any}(string(k) => v for (k, v) in pairs(parameters))
@@ -168,7 +170,8 @@ function ScenarioSpec(id::AbstractString; source::AbstractString,
     TOML.print(IOBuffer(), Dict("parameters" => params))
     return ScenarioSpec(
         String(id), abspath(source), String(factory), String(implementation),
-        params, abspath.(String.(fixtures)), unique(selected), repeatable, String.(requirements), allocation_sample_rate)
+        params, abspath.(String.(fixtures)), unique(selected),
+        repeatable, String.(requirements), allocation_sample_rate)
 end
 
 """
@@ -318,7 +321,7 @@ end
 function _scenario_bundle_paths(directory::AbstractString)
     isdir(directory) || throw(ArgumentError("scenario report directory does not exist"))
     return isfile(joinpath(directory, "manifest.json")) ? [String(directory)] :
-            filter(
+           filter(
         path -> isfile(joinpath(path, "manifest.json")), readdir(directory; join = true))
 end
 
@@ -392,7 +395,8 @@ end
 
 function _scenario_process(request::AbstractDict; project::AbstractString,
         timeout::Real, cancellation::CancellationToken, diagnostic::Bool = false,
-        threads::Integer = 1, advisor::Bool = false, testitems::Bool = false)
+        threads::Integer = 1, advisor::Bool = false, testitems::Bool = false,
+        allocation_source = nothing)
     timeout > 0 && isfinite(timeout) ||
         throw(ArgumentError("timeout must be finite and positive"))
     threads > 0 || throw(ArgumentError("threads must be positive"))
@@ -409,7 +413,8 @@ function _scenario_process(request::AbstractDict; project::AbstractString,
                       diagnostic ? "diagnostic_worker.jl" : "scenario_worker.jl")
         # Controller instrumentation must not alter worker measurements or create
         # coverage/allocation files inside the fingerprinted development source.
-        command = `$(Base.julia_cmd()) --startup-file=no --history-file=no --code-coverage=none --track-allocation=none --threads=$threads --project=$(abspath(project)) $worker $input $output`
+        track = isnothing(allocation_source) ? "none" : "@" * allocation_source
+        command = `$(Base.julia_cmd()) --startup-file=no --history-file=no --code-coverage=none --track-allocation=$track --threads=$threads --project=$(abspath(project)) $worker $input $output`
         Sys.iswindows() || (command = Cmd(command; detach = true))
         # A selected worker project must not silently borrow packages from the
         # controller's global environment or a custom ambient load path.
@@ -479,13 +484,20 @@ function _scenario_bundle_from_context(
         suite = "shared-scenarios")
     status = get(raw, "status", "error")
     rate = get(scenario, "allocation_sample_rate", 1.0)
-    collector_context = collector === :profile_alloc && rate != 1.0 ?
-                        merge(definition_context, Dict("allocation_sample_rate" => rate)) :
-                        definition_context
+    collector_context = if collector === :profile_alloc && rate != 1.0
+        merge(definition_context, Dict("allocation_sample_rate" => rate))
+    elseif collector === :alloc
+        merge(definition_context,
+            Dict("measurement" => raw["allocation_scope"],
+                "evaluations" => raw["requested_allocation_evaluations"]))
+    else
+        definition_context
+    end
     fingerprint = _content_digest(collector_context)
     definitions, observations = Dict{String, Any}[], Dict{String, Any}[]
-    metrics = (("time", "julia.wall.time", "s"), ("bytes", "julia.alloc.bytes", "By"),
-        ("allocs", "julia.alloc.count", "1"))
+    metrics = collector === :alloc ? () :
+              (("time", "julia.wall.time", "s"),
+        ("bytes", "julia.alloc.bytes", "By"), ("allocs", "julia.alloc.count", "1"))
     for (field, metric, unit) in metrics
         definition = "$metric/shared-$(collector)/$fingerprint"
         push!(definitions,
@@ -499,6 +511,23 @@ function _scenario_bundle_from_context(
                     "comparison_key" => definition, "sample_index" => i,
                     "attributes" => Dict("implementation" => scenario["implementation"],
                         "collector" => string(collector))))
+        end
+    end
+    if collector === :alloc
+        definition, unit = _measurement_definition(:alloc, :bytes)
+        definition *= "/$fingerprint"
+        push!(definitions,
+            Dict("id" => definition, "metric" => "julia.alloc.bytes",
+                "unit" => unit, "context" => collector_context))
+        for (index, line) in enumerate(get(raw, "allocation_lines", []))
+            push!(observations,
+                Dict("metric" => "julia.alloc.bytes", "unit" => unit,
+                    "value" => line["bytes"], "measurement_definition" => definition,
+                    "comparison_key" => "$definition/line-$(line["line"])", "sample_index" => index,
+                    "aggregation" => "per_source_line", "scope" => "case_source",
+                    "attributes" => Dict(
+                        "collector" => "alloc", "source_file" => raw["allocation_source"],
+                        "source_line" => line["line"])))
         end
     end
     diagnostics = Dict{String, Any}[]
@@ -546,6 +575,67 @@ function _scenario_bundle_from_context(
 end
 
 """
+    run_scenario_allocations(catalog, spec; project=catalog.root, samples=1,
+                             timeout=120, threads=1, reports=nothing)
+
+Trace allocated bytes by line in a temporary copy of the scenario's single
+source file. Its factory must work when that file is copied independently.
+Dependencies and fixtures stay in their resolved locations. After one warmup,
+the trace covers fresh preparation, synchronized operation, correctness
+verification, and cleanup, summed across `samples` complete evaluations.
+This separate collector does not provide whole-operation allocation totals.
+"""
+function run_scenario_allocations(catalog::ScenarioCatalog, spec::ScenarioSpec;
+        project::AbstractString = catalog.root, samples::Integer = 1,
+        timeout::Real = 120, threads::Integer = 1, cancellation = CancellationToken(),
+        reports = nothing)
+    samples > 0 || throw(ArgumentError("samples must be positive"))
+    before = _scenario_fingerprints(spec)
+    environment = _environment_provenance(project)
+    raw = mktempdir() do directory
+        source = joinpath(realpath(directory), basename(spec.source))
+        cp(spec.source, source)
+        _sha256_file(source) == before[spec.source] || return Dict{String, Any}(
+            "status" => "invalid", "message" => "scenario source changed before allocation tracking")
+        scenario = _scenario_dict(spec)
+        scenario["source"] = source
+        request = Dict("scenario" => scenario, "collector" => "alloc", "samples" => samples)
+        result = _scenario_process(request; project, timeout, cancellation, threads,
+            allocation_source = source)
+        if get(result, "status", "error") == "complete"
+            traces = filter(
+                file -> startswith(file, source * ".") && endswith(file, ".mem") &&
+                            isfile(file) && !islink(file),
+                readdir(dirname(source); join = true))
+            if length(traces) == 1
+                lines = analyze_malloc_files(traces; skip_zeros = true)
+                result["allocation_lines"] = [Dict("line" => line.linenumber,
+                                                  "bytes" => line.bytes)
+                                              for line in lines]
+            else
+                result["status"] = "unavailable"
+                result["message"] = "the Julia worker did not produce a unique source allocation trace"
+            end
+        end
+        return result
+    end
+    if before != _scenario_fingerprints(spec) ||
+       environment != _environment_provenance(project)
+        raw["status"] = "invalid"
+        raw["message"] = "scenario source, fixture or environment changed during execution"
+    end
+    raw["allocation_scope"] = "case-source-lines;prepare-operation-synchronize-verify-cleanup/v1"
+    raw["allocation_source"] = spec.source
+    raw["requested_allocation_evaluations"] = samples
+    raw["environment_provenance"] = environment
+    bundle = _scenario_bundle(catalog, spec, :alloc, raw, before)
+    bundle.manifest["environment_provenance"] = [environment]
+    reports === nothing ||
+        write_run_bundle(bundle, joinpath(reports, bundle.manifest["run_id"]))
+    return bundle
+end
+
+"""
     run_scenarios(catalog::ScenarioCatalog; project=catalog.root, samples=10,
                   timeout=120, threads=1, cancellation=CancellationToken(),
                   reports=nothing) -> Vector{RunBundle}
@@ -582,7 +672,8 @@ function run_scenarios(catalog::ScenarioCatalog; project::AbstractString = catal
         samples::Integer = 10, timeout::Real = 120, threads::Integer = 1,
         cancellation::CancellationToken = CancellationToken(), reports = nothing)
     bundles = RunBundle[]
-    foreach_scenario_run(catalog; project, samples, timeout, threads, cancellation, reports) do bundle
+    foreach_scenario_run(
+        catalog; project, samples, timeout, threads, cancellation, reports) do bundle
         push!(bundles, bundle)
     end
     return bundles
@@ -647,12 +738,13 @@ function _scenario_run_record(bundle::RunBundle)
                 "display_truncated" => length(values) > 1000))
     end
     raw = bundle.manifest["scenario_evidence"]
+    stacks = get(raw, "wall_stacks", get(raw, "cpu_stacks", []))
     profile = Dict{String, Any}("kind" => get(raw, "collector", "unknown"),
         "text" => get(raw, "profile_text", ""), "samples" => get(raw, "profile_samples", 0),
-        "stacks" => first(get(raw, "cpu_stacks", []), 2000),
+        "stacks" => first(stacks, 2000),
         "allocation_sites" => first(get(raw, "allocation_sites", []), 2000),
         "allocation_profile" => get(raw, "allocation_profile", Dict()),
-        "truncated" => length(get(raw, "cpu_stacks", [])) > 2000 ||
+        "truncated" => length(stacks) > 2000 ||
                        length(get(raw, "allocation_sites", [])) > 2000)
     return Dict{String, Any}(
         "run_id" => bundle.manifest["run_id"], "scenario" => bundle.manifest["scenario"],
@@ -708,7 +800,8 @@ function _compare_scenario_indices(load_bundle, left, right; kwargs...)
         if !haskey(left, identity) || !haskey(right, identity)
             record["status"] = "not_tested"
         else
-            comparison = compare_bundles(load_bundle(left[identity]), load_bundle(right[identity]);
+            comparison = compare_bundles(
+                load_bundle(left[identity]), load_bundle(right[identity]);
                 kwargs...)
             record["status"] = string(comparison_verdict(comparison))
             record["comparison"] = comparison_dict(comparison)
@@ -783,12 +876,14 @@ function compare_scenario_directories(baseline::AbstractString, candidate::Abstr
         entries = [_scenario_comparison_entry(path, require_integrity)
                    for path in _scenario_bundle_paths(directory)]
         entries_by_key = _scenario_index(entries,
-            entry -> haskey(entry.manifest, "scenario") ? _scenario_key(entry.manifest) : nothing)
+            entry -> haskey(entry.manifest, "scenario") ? _scenario_key(entry.manifest) :
+                     nothing)
         isempty(entries_by_key) && throw(ArgumentError("no shared scenario bundles found"))
         return entries_by_key
     end
-    return _compare_scenario_indices(baseline_entry ->
-            _read_run_bundle_records(baseline_entry.path, baseline_entry.manifest),
+    return _compare_scenario_indices(
+        baseline_entry -> _read_run_bundle_records(
+            baseline_entry.path, baseline_entry.manifest),
         index(baseline), index(candidate); kwargs...)
 end
 
@@ -803,10 +898,12 @@ end
             "measurement_definition" => definition["id"], "comparison_key" => "scenario/time")
         manifest = Dict{String, Any}(
             "schema_version" => "perfchecker-run-bundle/1", "run_id" => id,
-            "state" => "complete", "scenario" => Dict("id" => scenario, "implementation" => "native"),
+            "state" => "complete", "scenario" => Dict(
+                "id" => scenario, "implementation" => "native"),
             "scenario_evidence" => Dict(
                 "collector" => collector,
-                "allocation_profile" => [Dict("collector" => "nested", "stack" => ["large proof"])],
+                "allocation_profile" => [Dict(
+                    "collector" => "nested", "stack" => ["large proof"])],
                 "profile_text" => "quoted collector \"ignored\"\n"),
             "environment" => Dict("os" => "test"), "runtime" => Dict("threads" => 1))
         return RunBundle(manifest, [definition], [observation],
@@ -855,7 +952,8 @@ end
         empty_catalog = ScenarioCatalog(directory, ScenarioSpec[])
         @test foreach_scenario_run(_ -> error("unexpected bundle"), empty_catalog;
             project, threads = 1) === nothing
-        @test_throws ArgumentError foreach_scenario_run(identity, empty_catalog; samples = 0)
+        @test_throws ArgumentError foreach_scenario_run(
+            identity, empty_catalog; samples = 0)
 
         source = joinpath(directory, "cases.jl")
         write(source,
@@ -866,7 +964,7 @@ end
         reports = joinpath(directory, "reports")
         visited = String[]
         result = foreach_scenario_run(catalog; project, threads = 1, samples = 1,
-                timeout = 30, cancellation = token, reports) do bundle
+            timeout = 30, cancellation = token, reports) do bundle
             @test bundle_passed(bundle)
             path = joinpath(reports, bundle.manifest["run_id"])
             @test verify_run_bundle(path; require_integrity = true)["verified"]
@@ -883,13 +981,115 @@ end
         @test only(historical).manifest["qualification"]["availability"] == "cancelled"
         @test only(historical).manifest["scenario_evidence"]["collector"] == "profile"
         @test_throws ErrorException foreach_scenario_run(catalog;
-                project, threads = 1, cancellation = token) do _
+            project, threads = 1, cancellation = token) do _
             error("callback failed")
         end
     end
 end
 
-@testitem "Scenario allocation sampling preserves independent totals" tags=[:unit, :scenario] begin
+@testitem "Scenario wall profile preserves the lifecycle and saved stacks" tags=[
+    :unit, :scenario] begin
+    mktempdir() do directory
+        source = joinpath(directory, "cases.jl")
+        log = joinpath(directory, "cleanup.log")
+        write(source, """
+            function make_case(parameters)
+                path = parameters["log"]
+                return (
+                    prepare = () -> Ref(:prepared),
+                    operation = state -> begin
+                        @assert state[] === :prepared
+                        sleep(0.15)
+                        state[] = :ran
+                        return 42
+                    end,
+                    synchronize = (state, result) -> begin
+                        @assert state[] === :ran && result == 42
+                        state[] = :synchronized
+                    end,
+                    verify = (state, result) -> begin
+                        state[] === :synchronized && result == 42 || return false
+                        state[] = :verified
+                        return true
+                    end,
+                    cleanup = state -> begin
+                        @assert state[] === :verified
+                        open(io -> println(io, "clean"), path, "a")
+                    end)
+            end
+            """)
+        spec = ScenarioSpec("waiting"; source, parameters = Dict("log" => log),
+            collectors = [:wall_profile])
+        catalog = ScenarioCatalog(directory, [spec])
+        reports = joinpath(directory, "reports")
+        bundle = only(run_scenarios(catalog; project = dirname(Base.active_project()),
+            samples = 1, threads = 1, timeout = 30, reports))
+        @test bundle.manifest["scenario_evidence"]["collector"] == "wall_profile"
+        if VERSION < v"1.12"
+            @test bundle.manifest["qualification"]["availability"] == "unavailable"
+            @test !isfile(log)
+        else
+            @test bundle_passed(bundle)
+            @test readlines(log) == ["clean", "clean"]
+            path = joinpath(reports, bundle.manifest["run_id"])
+            @test verify_run_bundle(path; require_integrity = true)["verified"]
+            replay = only(read_scenario_runs(reports))
+            raw = replay.manifest["scenario_evidence"]
+            @test raw["profile_samples"] > 0
+            @test !haskey(raw, "cpu_stacks")
+            @test length(PerfChecker._scenario_run_record(replay)["profile"]["stacks"]) > 0
+            folded = write_folded_profile(replay, joinpath(directory, "wall.folded");
+                metric = "julia.wall.samples")
+            @test filesize(folded) > 0
+        end
+    end
+end
+
+@testitem "Scenario line allocations preserve the oracle and source scope" tags=[
+    :unit, :scenario] begin
+    mktempdir() do directory
+        source = joinpath(directory, "cases.jl")
+        write(source,
+            """
+  Base.@noinline function allocate(n)
+      values = Vector{Any}(undef, n)
+      for i in eachindex(values)
+          values[i] = Ref(i)
+      end
+      return values
+  end
+  make_case(p) = (
+      prepare = () -> 128,
+      operation = allocate,
+      verify = (n, values) -> p["accept"] && length(values) == n && last(values)[] == n)
+  """)
+        good = ScenarioSpec("allocated"; source, parameters = Dict("accept" => true))
+        bad = ScenarioSpec("rejected"; source, parameters = Dict("accept" => false))
+        catalog = ScenarioCatalog(directory, [good, bad])
+        project = dirname(Base.active_project())
+        reports = joinpath(directory, "reports")
+        before = read(source)
+        result = run_scenario_allocations(catalog, good; project, samples = 2, reports)
+        @test bundle_passed(result)
+        @test result.manifest["scenario_evidence"]["allocation_evaluations"] == 2
+        @test verify_run_bundle(joinpath(reports, result.manifest["run_id"]);
+            require_integrity = true)["verified"]
+        @test !isempty(result.observations)
+        @test all(result.observations) do row
+            row["metric"] == "julia.alloc.bytes" &&
+                row["aggregation"] == "per_source_line" &&
+                row["scope"] == "case_source" && row["attributes"]["source_file"] == source
+        end
+        rejected = run_scenario_allocations(catalog, bad; project)
+        @test rejected.manifest["qualification"]["correctness"] == "failed"
+        @test isempty(rejected.observations)
+        @test read(source) == before
+        @test !any(path -> endswith(path, ".mem"), readdir(directory))
+    end
+end
+
+@testitem "Scenario allocation sampling preserves independent totals" tags=[
+    :unit, :scenario] begin
     mktempdir() do directory
         project = dirname(Base.active_project())
         source = joinpath(directory, "cases.jl")
@@ -912,10 +1112,13 @@ end
             PerfChecker.TOML.print(io,
                 scenario_catalog_dict(ScenarioCatalog(directory, [sampled])))
         end
-        @test only(load_scenario_catalog(catalog_path).scenarios).allocation_sample_rate == 0.02
+        @test only(load_scenario_catalog(catalog_path).scenarios).allocation_sample_rate ==
+              0.02
 
-        measure(spec) = only(run_scenarios(ScenarioCatalog(directory, [spec]);
-            project, samples = 1, threads = 1, timeout = 30))
+        function measure(spec)
+            only(run_scenarios(ScenarioCatalog(directory, [spec]);
+                project, samples = 1, threads = 1, timeout = 30))
+        end
         full, partial = measure(ordinary), measure(sampled)
         @test bundle_passed(full)
         @test bundle_passed(partial)
@@ -924,7 +1127,8 @@ end
         @test full_summary["sample_rate"] == 1.0
         @test partial_summary["sample_rate"] == 0.02
         @test partial.manifest["scenario"]["allocation_sample_rate"] == 0.02
-        @test first(partial.measurement_definitions)["context"]["allocation_sample_rate"] == 0.02
+        @test first(partial.measurement_definitions)["context"]["allocation_sample_rate"] ==
+              0.02
         @test first(partial.measurement_definitions)["id"] !=
               first(full.measurement_definitions)["id"]
         @test partial_summary["total_bytes"] == full_summary["total_bytes"] > 0

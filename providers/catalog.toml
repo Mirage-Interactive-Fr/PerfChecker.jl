@@ -1,5 +1,5 @@
 [JET]
-compat = "0.9, 0.10, 0.11, 0.12"
+compat = "0.9, 0.10, 0.11, 0.12, 0.13"
 
 [AllocCheck]
 compat = "0.2"

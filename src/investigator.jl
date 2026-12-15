@@ -103,7 +103,8 @@ function investigate(catalog::ScenarioCatalog; project = catalog.root, samples =
                 implementation = spec.implementation, parameters = spec.parameters, fixtures = spec.fixtures,
                 repeatable = spec.repeatable, requirements = spec.requirements,
                 collectors = [collector],
-                allocation_sample_rate = collector === :profile_alloc ? spec.allocation_sample_rate : 1.0)
+                allocation_sample_rate = collector === :profile_alloc ?
+                                         spec.allocation_sample_rate : 1.0)
             result = run_scenarios(
                 ScenarioCatalog(catalog.root, [chosen]); project, samples, threads,
                 timeout = min(timeout, remaining), cancellation, reports = directory)

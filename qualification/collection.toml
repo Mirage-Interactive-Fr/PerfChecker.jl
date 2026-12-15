@@ -2,7 +2,7 @@ schema = "perfchecker-collection/1"
 
 [components.analyzers]
 depends = ["core", "contracts"]
-paths = ["providers/", "test/latest_analyzers.jl", "test/environments/analyzers/"]
+paths = ["providers/", "test/latest_analyzers.jl", "test/shared_analyzers.jl", "test/environments/analyzers/"]
 suites = ["analyzers"]
 
 [components.contracts]

@@ -471,7 +471,7 @@ function _prepare_check_environment(config::Union{PerfConfig, CheckConfig})
     worker = nothing
     try
         worker = Worker(;
-            exeflags = [_worker_thread_flag(normalized),
+            exeflags = [_worker_runtime_flags(normalized)...,
                 "--project=$environment"])
         quiet = get(options, :quiet, false)
         remote_eval_wait(Main, worker,
@@ -565,7 +565,7 @@ function check_function(x::Symbol, config::CheckConfig, block1, block2;
                 @async begin
                     procs[i] = Worker(;
                         exeflags = ["--track-allocation=$(config.track)",
-                            _worker_thread_flag(config), "--project=$(worker_envs[i])"])
+                            _worker_runtime_flags(config)..., "--project=$(worker_envs[i])"])
                     if config.track != "none"
                         artifacts = _allocation_artifacts(procs[i],
                             joinpath(temp_roots[i], "allocation-artifacts"))
@@ -628,10 +628,13 @@ function check_function(x::Symbol, config::CheckConfig, block1, block2;
 
                 # Resolve target and explicitly declared backends before importing
                 # them into the fresh worker; imports cannot see transitive deps.
+                @debug "PerfChecker worker importing target" target=target.label
                 remote_eval_wait(Main, procs[i], initpkg)
 
+                @debug "PerfChecker worker preparing workload" target=target.label
                 run_options[:prep_result] = remote_eval_fetch(Main, procs[i], g)
                 if qualification !== nothing
+                    @debug "PerfChecker worker qualifying workload" target=target.label
                     raw_evidence = remote_eval_fetch(Main, procs[i], qualification)
                     raw_evidence isa AbstractDict || throw(ArgumentError(
                         "qualification block must return a dictionary"))
@@ -643,6 +646,7 @@ function check_function(x::Symbol, config::CheckConfig, block1, block2;
                     failure === nothing ||
                         throw(QualificationFailure(failure, qualification_evidence))
                 end
+                @debug "PerfChecker worker measuring workload" target=target.label
                 if collect_resources
                     worker_pid = Int(remote_eval_fetch(Main, procs[i], :(getpid())))
                     external_before = _external_memory_probe(procs[i], run_options)

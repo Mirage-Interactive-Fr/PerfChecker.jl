@@ -19,3 +19,20 @@ display(only(result["records"]))
 ```
 
 The record covers the first complete lifecycle in the diagnostic worker, rather than warmed operation timing.
+
+## Method invalidations
+
+Use the same catalog selection to trace method invalidations during source loading
+and the first execution. Each successful record counts all invalidation trees
+and lists up to 64 root causes. Check the record status before reading the count.
+
+```julia
+trace = diagnose(heap; project=dirname(Base.active_project()), tools=[:invalidations])
+record = only(trace["records"])
+if record["status"] == "complete"
+    display(record["measurements"]["invalidation_trees"])
+    display(record["findings"])
+else
+    display(record)
+end
+```
