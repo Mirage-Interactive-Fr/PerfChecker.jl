@@ -51,7 +51,7 @@ v"1.0.1" <= core_version < v"2.0.0" && pkgversion(PerfChecker) == core_version |
 owner_version = VersionNumber(TOML.parsefile(joinpath(owner_root, "Project.toml"))["version"])
 pkgversion(owner) == owner_version ||
     error("The loaded companion version differs from its source")
-pkgversion(Documenter) == v"1.19.0" && pkgversion(DocumenterVitepress) == v"0.3.5" ||
+pkgversion(Documenter) == v"1.20.0" && pkgversion(DocumenterVitepress) == v"0.3.10" ||
     error("The docsystem and renderer versions must match the prototype pins")
 docmodules = [owner]
 if slug == "makie"

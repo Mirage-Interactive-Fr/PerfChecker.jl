@@ -139,7 +139,7 @@ the actual findings, all samples, run IDs and source/environment fingerprints.
 Existing output directories are never overwritten.
 
 ```@raw html
-<p><a href="../examples/jet-dispatch/Project.toml" download="Project.toml">Project.toml</a> · <a href="../examples/jet-dispatch/Manifest.toml" download="Manifest.toml">Manifest.toml (recorded Julia 1.13.1 environment)</a> · <a href="../examples/jet-dispatch/cases.jl" download="cases.jl">cases.jl</a> · <a href="../examples/jet-dispatch/run.jl" download="run.jl">run.jl</a> · <a href="../examples/jet-dispatch/summary.json" download="summary.json">Recorded findings and samples</a></p>
+<p><a href="../examples/jet-dispatch/Project.toml" download="Project.toml">Project.toml</a> · <a href="../examples/jet-dispatch/Manifest.toml" download="Manifest.toml">Manifest.toml (Julia 1.13.5)</a> · <a href="../examples/jet-dispatch/cases.jl" download="cases.jl">cases.jl</a> · <a href="../examples/jet-dispatch/run.jl" download="run.jl">run.jl</a> · <a href="../examples/jet-dispatch/summary.json" download="summary.json">Recorded findings and samples</a></p>
 ```
 
 ```sh
@@ -147,8 +147,15 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. run.jl results
 ```
 
-The pinned tools require Julia 1.12 or newer; use Julia 1.13.1 with the recorded
-Manifest. Analysis and measurement need only the downloaded environment. The
+The current downloads use PerfChecker 1.1.2, JET 0.13.7 and BenchmarkTools 1.7.0
+on Julia 1.13.5. To reproduce the recorded run on Julia 1.13.1, replace both
+environment files with the original pair below. Keep the same filenames.
+
+```@raw html
+<p><a href="../examples/jet-dispatch/normalized-project.toml" download="Project.toml">Recorded Project.toml</a> · <a href="../examples/jet-dispatch/normalized-manifest.toml" download="Manifest.toml">Recorded Manifest.toml</a></p>
+```
+
+Analysis and measurement need only the downloaded environment. The
 optional interactive export uses **PerfCheckerMakie 1.0.4** and
 WGLMakie in a rendering environment; it reads the saved evidence without rerunning
 JET or the workload:

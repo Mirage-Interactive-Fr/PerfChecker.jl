@@ -8,8 +8,8 @@ SHA = "ea8e919c-243c-51af-8825-aaa63cd721ce"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 
 [compat]
-Documenter = "=1.19.0"
-DocumenterVitepress = "=0.3.5"
+Documenter = "=1.20.0"
+DocumenterVitepress = "=0.3.10"
 PerfChecker = "1.0.1"
 PerfCheckerWeb = "=1.0.0"
 Pkg = "1"
