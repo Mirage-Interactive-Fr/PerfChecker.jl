@@ -147,7 +147,7 @@ julia --project=. -e 'using Pkg; Pkg.instantiate()'
 julia --project=. run.jl results
 ```
 
-The current downloads use PerfChecker 1.1.2, JET 0.13.7 and BenchmarkTools 1.7.0
+The current downloads use PerfChecker 1.2.0, JET 0.13.7 and BenchmarkTools 1.7.0
 on Julia 1.13.5. To reproduce the recorded run on Julia 1.13.1, replace both
 environment files with the original pair below. Keep the same filenames.
 

@@ -2,7 +2,7 @@
 
 julia_version = "1.13.5"
 manifest_format = "2.1"
-project_hash = "9159b79761bf2ea619a1c779fb234d8738db0f38"
+project_hash = "8194a991ddff2644b20902206b6666967e7b24e7"
 
 [[deps.Adapt]]
 deps = ["LinearAlgebra"]
@@ -374,11 +374,11 @@ uuid = "69de0a69-1ddd-5017-9359-2bf0b02dc9f0"
 version = "3.0.6"
 
 [[deps.PerfChecker]]
-deps = ["Base64", "CSV", "CoverageTools", "Dates", "Downloads", "Hwloc", "JSON", "JuliaSyntax", "Libdl", "Malt", "Pkg", "Preferences", "Profile", "Random", "SHA", "TOML", "TestItems", "TypedTables", "UUIDs", "YAML"]
-git-tree-sha1 = "e1c335e1efbe24babca2024941b3271d0e708c57"
+deps = ["Base64", "CSV", "CoverageTools", "Dates", "Downloads", "Hwloc", "JSON", "JuliaSyntax", "Libdl", "Malt", "Mmap", "Pkg", "Preferences", "Profile", "Random", "SHA", "TOML", "TestItems", "TypedTables", "UUIDs", "YAML"]
+git-tree-sha1 = "e8ff87d77c4ae14720cab1e660d5d956fc08fd91"
 registries = "General"
 uuid = "6309bf6b-a531-4b08-891e-8ee981e5c424"
-version = "1.1.2"
+version = "1.2.0"
 
     [deps.PerfChecker.extensions]
     BenchmarkToolsExt = "BenchmarkTools"
