@@ -49,7 +49,7 @@ function validate_optional_exports(root, revision;
                 "Project.toml", "src", "packages"])))) ||
                 error("Local preview source changed after API rendering: $slug")
         end
-        receipt["documenter"] == "1.19.0" && receipt["renderer"] == "0.3.5" ||
+        receipt["documenter"] == "1.20.0" && receipt["renderer"] == "0.3.10" ||
             error("Unexpected isolated API renderer versions")
         !isempty(receipt["bindings"]) && !isempty(receipt["methods"]) ||
             error("Missing actual Julia binding or method provenance")

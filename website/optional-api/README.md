@@ -1,6 +1,6 @@
 # Optional API rendering
 
-Render real Julia docstrings with Documenter 1.19.0 and DocumenterVitepress 0.3.5.
+Render real Julia docstrings with Documenter 1.20.0 and DocumenterVitepress 0.3.10.
 The builder does not reconstruct docstrings, measure workloads, open a frontend,
 install native libraries or publish a site. The documentation workflow exports
 all six owners once per source revision and assembles their rendered Markdown
