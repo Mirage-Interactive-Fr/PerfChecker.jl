@@ -10,7 +10,7 @@
     "markdown-it": "^15.0.2",
     "markdown-it-footnote": "^4.0.0",
     "markdown-it-mathjax3": "^4.3.2",
-    "ssh2": "1.17.0",
+    "ssh2": "2.0.0",
     "vitepress": "^1.1.4",
     "vitepress-plugin-tabs": "^0.9.1"
   },
